@@ -33,7 +33,7 @@
 Once running, the API will be available at:
 - **API**: http://localhost:8000
 - **API Docs**: http://localhost:8000/docs
-- **Health Check**: http://localhost:8000/
+- **Health Check**: http://localhost:8000/api/v1/health
 
 ## Development
 
@@ -57,6 +57,8 @@ Required:
 - `OPENAI_API_KEY` - Your OpenAI API key
 
 Optional:
-- `CHUNK_SIZE` - Text chunk size (default: 1000)
-- `CHUNK_OVERLAP` - Chunk overlap (default: 200)
-- `INDEX_PATH` - Path to FAISS index (default: ./faiss_index)
+- `LLM_MODEL` - OpenAI chat model used for answers (default: gpt-4.1-mini)
+- `CHUNK_SIZE` - Text chunk size in characters (default: 500)
+- `CHUNK_OVERLAP` - Chunk overlap in characters (default: 50)
+- `TOP_K_RESULTS` - Chunks retrieved per question (default: 4)
+- `INDEX_PATH` - Path to FAISS index (default: faiss_index)

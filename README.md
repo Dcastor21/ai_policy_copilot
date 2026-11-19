@@ -1,137 +1,145 @@
-# ai_policy_copilot
+# AI Policy Copilot
 
-## Overview
-ai_policy_copilot is a comprehensive application designed to assist users in managing and generating AI policies. It features a frontend built with Next.js and a backend powered by FastAPI, providing a seamless experience for users to interact with AI policy management tools.
+![CI](https://github.com/Dcastor21/ai_policy_copilot/actions/workflows/ci.yml/badge.svg)
 
-## Table of Contents
-- [Features](#features)
-- [Prerequisites / Requirements](#prerequisites--requirements)
-- [Installation](#installation)
-- [Usage](#usage)
-- [Configuration](#configuration)
-- [Project Structure](#project-structure)
-- [API / Core Concepts](#api--core-concepts)
-- [Contributing](#contributing)
-- [License](#license)
-- [Contact / Support](#contact--support)
-- [Acknowledgments](#acknowledgments)
+## What it does
 
-## Features
-- 🌐 Full-stack application with a responsive frontend and robust backend.
-- ⚙️ Easy deployment using Docker and Docker Compose.
-- 📦 Modular architecture with clear separation between frontend and backend.
-- 🔒 Environment variable management for secure configuration.
-- 📊 API endpoints for policy management and data retrieval.
+Upload policy PDFs (employee handbooks, security policies, compliance documents) and ask questions in plain English. You get an answer the model is instructed to draw only from those documents, with page references and the exact source passages it was given. It's for employees, HR, and compliance teams who need quick answers from long policy documents without reading them end to end.
 
-## Prerequisites / Requirements
-- Node.js (for frontend)
-- Python 3.8+ (for backend)
-- Docker (for containerization)
-- Docker Compose (for orchestration)
+## Demo
 
-## Installation
-To set up the project locally, follow these steps:
+> 📸 _Screenshot or demo link goes here._
 
-1. Clone the repository:
-   ```bash
-   git clone https://github.com/Dcastor21/ai_policy_copilot.git
-   cd ai_policy_copilot
-   ```
+## Architecture
 
-2. Navigate to the frontend directory and install dependencies:
-   ```bash
-   cd fe
-   npm install
-   ```
+```mermaid
+flowchart LR
+    U["PDF upload<br/>POST /api/v1/upload"] --> I["Ingestion<br/>pdfplumber, page by page,<br/>adds [Page N] markers"]
+    I --> C["Chunking<br/>500 chars, 50 overlap"]
+    C --> E["Embeddings<br/>OpenAI text-embedding-ada-002"]
+    E --> F[("FAISS index<br/>files on local disk")]
+    Q["Question<br/>POST /api/v1/ask"] --> R["Retrieval<br/>embed question,<br/>top-4 similarity search"]
+    F --> R
+    R --> L["LLM<br/>gpt-4.1-mini, temperature 0.2"]
+    L --> A["Cited answer<br/>[Page N] in text + 4 source chunks"]
+```
 
-3. Navigate to the backend directory and install dependencies:
-   ```bash
-   cd ../be
-   pip install -r requirements.txt
-   ```
+| Layer | Stack | Code |
+|---|---|---|
+| Frontend | Next.js 16, React 19, Tailwind | [`fe/src`](fe/src) |
+| API | FastAPI | [`be/app/api/routes.py`](be/app/api/routes.py) |
+| Ingestion | pdfplumber, LangChain text splitter, FAISS | [`be/app/services/ingestion.py`](be/app/services/ingestion.py) |
+| Retrieval | FAISS similarity search | [`be/app/services/retrieval.py`](be/app/services/retrieval.py) |
+| Generation | OpenAI Chat Completions | [`be/app/services/llm.py`](be/app/services/llm.py) |
 
-4. Set up environment variables by copying the example file:
-   ```bash
-   cp .env.example .env
-   ```
+## Design choices and why
 
-5. Start the application using Docker Compose:
-   ```bash
-   docker-compose up
-   ```
+**Chunking: 500 characters, 50 overlap, recursive splitting.**
+LangChain's `RecursiveCharacterTextSplitter` breaks text at paragraphs first, then lines, sentences, and words. Short chunks keep each of the 4 retrieved passages specific and the prompt small. The overlap keeps a sentence that straddles a boundary retrievable from either side. Sizes are in characters, not tokens, and are configurable (`CHUNK_SIZE`, `CHUNK_OVERLAP`).
 
-## Usage
-Once the application is running, you can access the frontend at `http://localhost:3000`. The backend API will be available at `http://localhost:8000`.
+**Embedding model: OpenAI `text-embedding-ada-002`.**
+This is the default of the pinned `langchain-openai` version; the code doesn't set a model explicitly. It uses the same provider and API key as the LLM, so there's nothing extra to host. It was not benchmarked against alternatives. Changing it means re-indexing every document.
 
-### Example API Call
-To retrieve policies, you can use the following curl command:
+**Vector store: FAISS on local disk.**
+FAISS runs in-process and saves the index as files, so there's no database server to run. That fits a single-instance app with a small document set. LangChain's wrapper uses exact (flat) search, which is fine at this scale. Trade-offs: the index is reloaded from disk on every question, documents can't be removed, and loading uses pickle, so only load indexes this app created.
+
+**Citations: page markers in the text, plus the raw sources.**
+1. Ingestion writes `[Page N]` at the start of each page's text before chunking.
+2. The system prompt tells the model to answer only from the provided context and to cite pages in that `[Page N]` form.
+3. The API returns the answer **and** the exact 4 chunks the model saw (`source_chunks`). The UI shows them under "Sources" so a reader can check the answer.
+
+The backend does not verify citations. See [Limitations](#limitations).
+
+## How to run
+
+**Prerequisites:** Python 3.12, Node.js 20+, an OpenAI API key.
+
+**1. Backend** (terminal 1, from the repo root):
+
 ```bash
-curl http://localhost:8000/api/policies
+cd be
+python -m venv .venv
+source .venv/bin/activate          # Windows: .venv\Scripts\activate
+pip install -r requirements.txt
+cp .env.example .env               # then set OPENAI_API_KEY in .env
+uvicorn app.main:app --reload --port 8000
 ```
 
-## Configuration
-The application uses environment variables for configuration. You can modify the `.env` file in the backend directory to set your specific configurations, such as database URLs and API keys.
+API explorer: http://localhost:8000/docs
 
-## Project Structure
-```
-ai_policy_copilot
-├── README.md
-├── .gitignore
-├── docker-compose.yml
-├── fe
-│   ├── README.md
-│   ├── package.json
-│   ├── tsconfig.json
-│   ├── next.config.ts
-│   ├── .env
-│   ├── public
-│   └── src
-│       ├── app
-│       │   ├── layout.tsx
-│       │   └── page.tsx
-│       ├── components
-│       │   ├── Header.tsx
-│       │   ├── QueryInput.tsx
-│       │   └── ResponseCard.tsx
-│       ├── lib
-│       │   └── api.ts
-│       └── types
-│           └── index.ts
-└── be
-    ├── README.md
-    ├── .env.example
-    ├── Dockerfile
-    ├── requirements.txt
-    └── app
-        ├── main.py
-        ├── api
-        │   └── routes.py
-        ├── core
-        │   └── config.py
-        └── services
-            ├── ingestion.py
-            ├── llm.py
-            └── retrieval.py
+**2. Frontend** (terminal 2, from the repo root):
+
+```bash
+cd fe
+npm install
+npm run dev
 ```
 
-## API / Core Concepts
-The backend is structured around FastAPI, providing a RESTful API for policy management. Key components include:
-- **main.py**: Entry point for the FastAPI application.
-- **routes.py**: Defines the API endpoints for managing policies.
-- **config.py**: Contains configuration settings for the application.
-- **services**: Contains business logic for policy ingestion, LLM interactions, and retrieval.
+Open http://localhost:3000, upload [`docs/sample-policy.pdf`](docs/sample-policy.pdf) (a fictional 3-page policy), and ask "How much is the internet stipend?"
 
-## Contributing
-Contributions are welcome! Please follow these steps:
-1. Fork the repository.
-2. Create a new branch for your feature or bug fix.
-3. Submit a pull request with a clear description of your changes.
+**Or use the API directly** (from the repo root, with the backend running):
 
-## License
-This project is licensed under the MIT License.
+```bash
+curl -F "file=@docs/sample-policy.pdf" http://localhost:8000/api/v1/upload
+curl -X POST http://localhost:8000/api/v1/ask \
+  -H "Content-Type: application/json" \
+  -d '{"question": "How much is the internet stipend?"}'
+```
 
-## Contact / Support
-For support or inquiries, please contact the project maintainer at [darnelcastor2@gmail.com].
+| Endpoint | Purpose |
+|---|---|
+| `POST /api/v1/upload` | Upload a PDF and add it to the index |
+| `POST /api/v1/ask` | Ask a question; returns `answer`, `source_chunks`, `model_used` |
+| `GET /api/v1/health` | Status and whether an index exists |
 
-## Acknowledgments
-- Thanks to the contributors and the open-source community for their support and resources.
+**Configuration** (`be/.env`):
+
+| Variable | Default | |
+|---|---|---|
+| `OPENAI_API_KEY` | — | Required for upload and ask |
+| `LLM_MODEL` | `gpt-4.1-mini` | Chat model for answers |
+| `CHUNK_SIZE` / `CHUNK_OVERLAP` | `500` / `50` | Characters |
+| `TOP_K_RESULTS` | `4` | Chunks retrieved per question |
+| `UPLOAD_DIR` / `INDEX_PATH` | `uploads` / `faiss_index` | Relative to `be/` |
+
+The frontend calls `http://localhost:8000` by default; set `NEXT_PUBLIC_API_URL` to change it. A backend-only Docker setup is described in [`be/DOCKER_README.md`](be/DOCKER_README.md).
+
+## Tests
+
+```bash
+cd be
+pip install -r requirements-dev.txt
+pytest
+```
+
+12 backend tests. OpenAI is mocked, so tests need no API key and make no network calls.
+
+- **Covered:**
+  - API status codes and error mapping: empty question → 400, no index → 404, LLM provider error → 502, non-PDF → 400, unreadable PDF → 400.
+  - Upload filenames can't write outside the upload directory.
+  - Chunk size limits.
+  - The prompt contains the retrieved chunks and the configured model.
+- **Not covered:**
+  - Real PDF extraction and the FAISS round trip.
+  - Answer quality and citation accuracy (no evaluation set yet).
+  - The frontend: CI only lints and builds it.
+
+CI runs on every push: ruff, mypy, and pytest for the backend; lint and production build for the frontend.
+
+## Limitations
+
+- **Page citations are approximate.** Only the chunk containing the start of a page carries its `[Page N]` marker, so other passages from that page have no page label. The model usually infers the right page, but in testing it once cited `[Page 1]` for a fact on page 2. Citations also don't name the source document.
+- **Grounding is prompt-only.** Nothing checks that the answer is supported by the retrieved chunks.
+- **One shared index.** Every upload goes into the same index. Documents can't be listed or removed, and re-uploading a file indexes it twice.
+- **No OCR.** Scanned or image-only PDFs are rejected.
+- **No conversation memory.** Each question is answered on its own; history lives only in the browser.
+- **Not production-hardened.** No authentication, CORS allows any origin, no upload size limit, and files stay on disk even if indexing fails.
+
+## What's next
+
+1. **Structured citations:** chunk per page, store `{source, page}` with each chunk, return a `citations` array (the frontend type already exists), and render numbered markers linked to sources.
+2. **Evaluation set:** questions with known answers over sample policies, measuring retrieval hit rate and citation accuracy in CI.
+3. **Document management:** list and delete documents, skip duplicate uploads.
+4. **Hardening:** authentication, CORS allowlist, upload size limits, background ingestion.
+5. **Dependencies:** move the FAISS integration off `langchain-community`, which is being sunset.
+6. **Deployment:** add the missing environment secrets and re-enable automatic deploys (CD is manual-only for now), and add a frontend Dockerfile.

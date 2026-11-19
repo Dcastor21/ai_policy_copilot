@@ -24,25 +24,17 @@ jobs:
           cache: pip
 
       - name: Install dependencies
-        run: pip install -r requirements.txt
+        run: pip install -r requirements-dev.txt
 
       - name: Lint with ruff
-        run: |
-          pip install ruff
-          ruff check .
+        run: ruff check app tests
 
       - name: Type-check with mypy
-        run: |
-          pip install mypy
-          mypy app/ --ignore-missing-imports
+        run: mypy app/ --ignore-missing-imports
 
+      # Tests mock OpenAI, so no API key is needed (or exposed) in CI
       - name: Run tests
-        env:
-          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
-        run: |
-          pip install pytest pytest-asyncio httpx
-          pytest tests/ -v --tb=short
-        # Tests folder doesn't exist yet — this step is a no-op until you add tests
+        run: pytest -v --tb=short
 
   frontend:
     name: Frontend – lint & build

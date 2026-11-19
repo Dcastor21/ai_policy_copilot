@@ -1,15 +1,24 @@
+from functools import lru_cache
+
 from openai import OpenAI
+
 from app.core.config import settings
 
-client = OpenAI(api_key=settings.openai_api_key)
+
+@lru_cache(maxsize=1)
+def get_client() -> OpenAI:
+    """Create the OpenAI client on first use, so the app can start without a key."""
+    key = settings.openai_api_key
+    return OpenAI(api_key=key.get_secret_value() if key else None)
+
 
 def generate_answer(query: str, context_chunks: list[str]) -> dict:
     """Generate an answer grounded in the retrieved context."""
-    
+
     # Join the chunks into a single context block
     context = "\n\n---\n\n".join(context_chunks)
 
-    system_prompt = """You are a helpful policy assistant. 
+    system_prompt = """You are a helpful policy assistant.
     Answer the user's question ONLY using the context provided below.
     Always cite the page number when referencing information (e.g., "According to [Page 3]...").
     If the answer is not found in the context, say: "I could not find relevant information in the uploaded documents."
@@ -22,8 +31,8 @@ Question: {query}
 
 Answer:"""
 
-    response = client.chat.completions.create(
-        model="gpt-3.5-turbo",
+    response = get_client().chat.completions.create(
+        model=settings.llm_model,
         messages=[
             {"role": "system", "content": system_prompt},
             {"role": "user", "content": user_prompt}
@@ -37,6 +46,5 @@ Answer:"""
     return {
         "answer": answer,
         "source_chunks": context_chunks,  # Return chunks as citations
-        "model_used": "gpt-3.5-turbo"
+        "model_used": settings.llm_model
     }
-
