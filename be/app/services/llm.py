@@ -7,9 +7,12 @@ from app.core.config import settings
 
 @lru_cache(maxsize=1)
 def get_client() -> OpenAI:
-    """Create the OpenAI client on first use, so the app can start without a key."""
-    key = settings.openai_api_key
-    return OpenAI(api_key=key.get_secret_value() if key else None)
+    """Create the OpenRouter client on first use, so the app can start without a key."""
+    key = settings.openrouter_api_key
+    return OpenAI(
+        api_key=key.get_secret_value() if key else None,
+        base_url=settings.openrouter_base_url,
+    )
 
 
 def generate_answer(query: str, context_chunks: list[str]) -> dict:
@@ -41,7 +44,8 @@ Answer:"""
         max_tokens=800
     )
 
-    answer = response.choices[0].message.content
+    # Some free models return no content (e.g. only reasoning); don't 500 on that.
+    answer = response.choices[0].message.content or "The model returned an empty answer. Please try again."
 
     return {
         "answer": answer,

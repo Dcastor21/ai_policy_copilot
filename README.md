@@ -16,11 +16,11 @@ Upload policy PDFs (employee handbooks, security policies, compliance documents)
 flowchart LR
     U["PDF upload<br/>POST /api/v1/upload"] --> I["Ingestion<br/>pdfplumber, page by page,<br/>adds [Page N] markers"]
     I --> C["Chunking<br/>500 chars, 50 overlap"]
-    C --> E["Embeddings<br/>OpenAI text-embedding-ada-002"]
+    C --> E["Embeddings<br/>Nemotron 3.5 Embed 8B (free, via OpenRouter)"]
     E --> F[("FAISS index<br/>files on local disk")]
     Q["Question<br/>POST /api/v1/ask"] --> R["Retrieval<br/>embed question,<br/>top-4 similarity search"]
     F --> R
-    R --> L["LLM<br/>gpt-4.1-mini, temperature 0.2"]
+    R --> L["LLM<br/>Gemma 4 31B (free, via OpenRouter), temperature 0.2"]
     L --> A["Cited answer<br/>[Page N] in text + 4 source chunks"]
 ```
 
@@ -30,15 +30,15 @@ flowchart LR
 | API | FastAPI | [`be/app/api/routes.py`](be/app/api/routes.py) |
 | Ingestion | pdfplumber, LangChain text splitter, FAISS | [`be/app/services/ingestion.py`](be/app/services/ingestion.py) |
 | Retrieval | FAISS similarity search | [`be/app/services/retrieval.py`](be/app/services/retrieval.py) |
-| Generation | OpenAI Chat Completions | [`be/app/services/llm.py`](be/app/services/llm.py) |
+| Generation | OpenRouter (OpenAI-compatible Chat Completions) | [`be/app/services/llm.py`](be/app/services/llm.py) |
 
 ## Design choices and why
 
 **Chunking: 500 characters, 50 overlap, recursive splitting.**
 LangChain's `RecursiveCharacterTextSplitter` breaks text at paragraphs first, then lines, sentences, and words. Short chunks keep each of the 4 retrieved passages specific and the prompt small. The overlap keeps a sentence that straddles a boundary retrievable from either side. Sizes are in characters, not tokens, and are configurable (`CHUNK_SIZE`, `CHUNK_OVERLAP`).
 
-**Embedding model: OpenAI `text-embedding-ada-002`.**
-This is the default of the pinned `langchain-openai` version; the code doesn't set a model explicitly. It uses the same provider and API key as the LLM, so there's nothing extra to host. It was not benchmarked against alternatives. Changing it means re-indexing every document.
+**Models: free models on OpenRouter.**
+Answers come from `google/gemma-4-31b-it:free` and embeddings from `nvidia/nemotron-3.5-embed-8b:free`, both through OpenRouter's OpenAI-compatible API, with one API key and nothing to host. Free models cost nothing but are rate limited: 20 requests a minute and 50 a day, or 1,000 a day once the account has bought $10 of credits. An upload uses about one request and a question uses two (embed, then answer). A free provider may log prompts, so don't upload confidential documents. Free models can also be retired; switch with `LLM_MODEL` / `EMBEDDING_MODEL`. Neither was benchmarked against alternatives. Changing the embedding model means re-indexing every document (delete `faiss_index/`).
 
 **Vector store: FAISS on local disk.**
 FAISS runs in-process and saves the index as files, so there's no database server to run. That fits a single-instance app with a small document set. LangChain's wrapper uses exact (flat) search, which is fine at this scale. Trade-offs: the index is reloaded from disk on every question, documents can't be removed, and loading uses pickle, so only load indexes this app created.
@@ -52,7 +52,7 @@ The backend does not verify citations. See [Limitations](#limitations).
 
 ## How to run
 
-**Prerequisites:** Python 3.12, Node.js 20+, an OpenAI API key.
+**Prerequisites:** Python 3.12, Node.js 20+, an [OpenRouter API key](https://openrouter.ai/keys) (free).
 
 **1. Backend** (terminal 1, from the repo root):
 
@@ -61,7 +61,7 @@ cd be
 python -m venv .venv
 source .venv/bin/activate          # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
-cp .env.example .env               # then set OPENAI_API_KEY in .env
+cp .env.example .env               # then set OPENROUTER_API_KEY in .env
 uvicorn app.main:app --reload --port 8000
 ```
 
@@ -96,8 +96,9 @@ curl -X POST http://localhost:8000/api/v1/ask \
 
 | Variable | Default | |
 |---|---|---|
-| `OPENAI_API_KEY` | — | Required for upload and ask |
-| `LLM_MODEL` | `gpt-4.1-mini` | Chat model for answers |
+| `OPENROUTER_API_KEY` | — | Required for upload and ask |
+| `LLM_MODEL` | `google/gemma-4-31b-it:free` | Chat model for answers |
+| `EMBEDDING_MODEL` | `nvidia/nemotron-3.5-embed-8b:free` | Embedding model; changing it needs a re-index |
 | `CHUNK_SIZE` / `CHUNK_OVERLAP` | `500` / `50` | Characters |
 | `TOP_K_RESULTS` | `4` | Chunks retrieved per question |
 | `UPLOAD_DIR` / `INDEX_PATH` | `uploads` / `faiss_index` | Relative to `be/` |

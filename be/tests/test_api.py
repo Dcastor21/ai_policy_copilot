@@ -1,7 +1,8 @@
 """HTTP-level tests. OpenAI-backed services are monkeypatched; no network calls."""
 import os
 
-from openai import OpenAIError
+import httpx
+from openai import OpenAIError, RateLimitError
 
 from app.api import routes
 
@@ -51,6 +52,32 @@ def test_ask_maps_provider_errors_to_502(client, monkeypatch):
     monkeypatch.setattr(routes, "generate_answer", boom)
     res = client.post("/api/v1/ask", json={"question": "anything"})
     assert res.status_code == 502
+
+
+def _rate_limit_error():
+    request = httpx.Request("POST", "https://openrouter.ai/api/v1/chat/completions")
+    return RateLimitError("rate limited", response=httpx.Response(429, request=request), body=None)
+
+
+def test_ask_maps_rate_limit_to_429(client, monkeypatch):
+    monkeypatch.setattr(routes, "retrieve_relevant_chunks", lambda q: ["chunk"])
+
+    def limited(q, chunks):
+        raise _rate_limit_error()
+
+    monkeypatch.setattr(routes, "generate_answer", limited)
+    res = client.post("/api/v1/ask", json={"question": "anything"})
+    assert res.status_code == 429
+    assert "rate limit" in res.json()["detail"]
+
+
+def test_upload_maps_rate_limit_to_429(client, monkeypatch):
+    def limited(path):
+        raise _rate_limit_error()
+
+    monkeypatch.setattr(routes, "ingest_document", limited)
+    res = client.post("/api/v1/upload", files={"file": ("policy.pdf", b"%PDF-1.4", "application/pdf")})
+    assert res.status_code == 429
 
 
 def test_upload_rejects_non_pdf(client):

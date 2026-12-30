@@ -3,7 +3,7 @@
 ## Prerequisites
 - Docker installed on your system
 - Docker Compose installed
-- OpenAI API key
+- OpenRouter API key
 
 ## Quick Start
 
@@ -11,7 +11,7 @@
    ```bash
    cd ai_policy_copilot/be
    cp .env.example .env
-   # Edit .env and add your OPENAI_API_KEY
+   # Edit .env and add your OPENROUTER_API_KEY
    ```
 
 2. **Build and run with Docker Compose (Recommended):**
@@ -54,10 +54,11 @@ The docker-compose setup includes volume mounts for:
 ## Environment Variables
 
 Required:
-- `OPENAI_API_KEY` - Your OpenAI API key
+- `OPENROUTER_API_KEY` - Your OpenRouter API key
 
 Optional:
-- `LLM_MODEL` - OpenAI chat model used for answers (default: gpt-4.1-mini)
+- `LLM_MODEL` - OpenRouter chat model used for answers (default: google/gemma-4-31b-it:free)
+- `EMBEDDING_MODEL` - OpenRouter embedding model (default: nvidia/nemotron-3.5-embed-8b:free)
 - `CHUNK_SIZE` - Text chunk size in characters (default: 500)
 - `CHUNK_OVERLAP` - Chunk overlap in characters (default: 50)
 - `TOP_K_RESULTS` - Chunks retrieved per question (default: 4)

@@ -2,10 +2,10 @@ import os
 
 import pdfplumber
 from langchain_community.vectorstores import FAISS
-from langchain_openai import OpenAIEmbeddings
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 
 from app.core.config import settings
+from app.services.embeddings import get_embeddings
 
 
 def extract_text_from_pdf(file_path: str) -> str:
@@ -39,7 +39,7 @@ def ingest_document(file_path: str) -> dict:
     chunks = chunk_text(text)
 
     # 3. Create embeddings model
-    embeddings = OpenAIEmbeddings(api_key=settings.openai_api_key)
+    embeddings = get_embeddings()
 
     # 4. Build or update FAISS index
     if os.path.exists(settings.index_path):

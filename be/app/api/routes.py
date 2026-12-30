@@ -3,7 +3,7 @@ import shutil
 from typing import Annotated
 
 from fastapi import APIRouter, File, HTTPException, UploadFile
-from openai import OpenAIError
+from openai import OpenAIError, RateLimitError
 from pdfplumber.utils.exceptions import MalformedPDFException, PdfminerException
 from pydantic import BaseModel
 
@@ -13,6 +13,8 @@ from app.services.llm import generate_answer
 from app.services.retrieval import retrieve_relevant_chunks
 
 router = APIRouter()
+
+RATE_LIMIT_DETAIL = "The free model's rate limit was reached. Wait a minute, or try again tomorrow if the daily limit is used up."
 
 # --- Request/Response Models ---
 class QueryRequest(BaseModel):
@@ -48,6 +50,8 @@ def upload_document(file: Annotated[UploadFile, File()]):
         result = ingest_document(file_path)
     except (ValueError, MalformedPDFException, PdfminerException) as e:
         raise HTTPException(status_code=400, detail=f"Could not read PDF: {e}") from e
+    except RateLimitError as e:
+        raise HTTPException(status_code=429, detail=RATE_LIMIT_DETAIL) from e
     except OpenAIError as e:
         raise HTTPException(status_code=502, detail=f"Embedding provider error: {e}") from e
 
@@ -72,6 +76,8 @@ def ask_question(request: QueryRequest):
         return generate_answer(request.question, chunks)
     except FileNotFoundError as e:
         raise HTTPException(status_code=404, detail=str(e)) from e
+    except RateLimitError as e:
+        raise HTTPException(status_code=429, detail=RATE_LIMIT_DETAIL) from e
     except OpenAIError as e:
         raise HTTPException(status_code=502, detail=f"LLM provider error: {e}") from e
 
