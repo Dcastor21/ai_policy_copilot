@@ -45,6 +45,23 @@ class FakeCompletions:
         return SimpleNamespace(choices=[SimpleNamespace(message=message)])
 
 
+def test_generate_answer_sends_fallbacks_and_reports_serving_model(monkeypatch):
+    completions = FakeCompletions()
+    original_create = completions.create
+
+    def create(**kwargs):
+        resp = original_create(**kwargs)
+        resp.model = "fallback/model:free"  # OpenRouter reports which model answered
+        return resp
+
+    completions.create = create
+    monkeypatch.setattr(llm, "get_client", lambda: SimpleNamespace(chat=SimpleNamespace(completions=completions)))
+    result = llm.generate_answer("q", ["chunk"])
+
+    assert completions.kwargs["extra_body"]["models"] == [settings.llm_model, *settings.llm_fallback_models]
+    assert result["model_used"] == "fallback/model:free"
+
+
 def test_generate_answer_handles_empty_content(monkeypatch):
     fake_client = SimpleNamespace(chat=SimpleNamespace(completions=FakeCompletions(content=None)))
     monkeypatch.setattr(llm, "get_client", lambda: fake_client)

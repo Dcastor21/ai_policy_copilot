@@ -16,11 +16,11 @@ Upload policy PDFs (employee handbooks, security policies, compliance documents)
 flowchart LR
     U["PDF upload<br/>POST /api/v1/upload"] --> I["Ingestion<br/>pdfplumber, page by page,<br/>adds [Page N] markers"]
     I --> C["Chunking<br/>500 chars, 50 overlap"]
-    C --> E["Embeddings<br/>Nemotron 3.5 Embed 8B (free, via OpenRouter)"]
+    C --> E["Embeddings<br/>BGE base v1.5 (via OpenRouter)"]
     E --> F[("FAISS index<br/>files on local disk")]
     Q["Question<br/>POST /api/v1/ask"] --> R["Retrieval<br/>embed question,<br/>top-4 similarity search"]
     F --> R
-    R --> L["LLM<br/>Gemma 4 31B (free, via OpenRouter), temperature 0.2"]
+    R --> L["LLM<br/>free model via OpenRouter,<br/>with fallbacks, temperature 0.2"]
     L --> A["Cited answer<br/>[Page N] in text + 4 source chunks"]
 ```
 
@@ -37,8 +37,12 @@ flowchart LR
 **Chunking: 500 characters, 50 overlap, recursive splitting.**
 LangChain's `RecursiveCharacterTextSplitter` breaks text at paragraphs first, then lines, sentences, and words. Short chunks keep each of the 4 retrieved passages specific and the prompt small. The overlap keeps a sentence that straddles a boundary retrievable from either side. Sizes are in characters, not tokens, and are configurable (`CHUNK_SIZE`, `CHUNK_OVERLAP`).
 
-**Models: free models on OpenRouter.**
-Answers come from `google/gemma-4-31b-it:free` and embeddings from `nvidia/nemotron-3.5-embed-8b:free`, both through OpenRouter's OpenAI-compatible API, with one API key and nothing to host. Free models cost nothing but are rate limited: 20 requests a minute and 50 a day, or 1,000 a day once the account has bought $10 of credits. An upload uses about one request and a question uses two (embed, then answer). A free provider may log prompts, so don't upload confidential documents. Free models can also be retired; switch with `LLM_MODEL` / `EMBEDDING_MODEL`. Neither was benchmarked against alternatives. Changing the embedding model means re-indexing every document (delete `faiss_index/`).
+**Models: OpenRouter, free for answers, near-free for embeddings.**
+Everything goes through OpenRouter's OpenAI-compatible API, with one API key and nothing to host.
+- **Answers:** `nvidia/nemotron-3.5-lightning:free`. Free models are often rate limited or down, so the request also lists fallbacks (`google/gemma-4-31b-it:free`, then `openrouter/free`, which picks any free model that's up). OpenRouter tries them in order, and `model_used` in the response says which one answered. Free models allow 20 requests a minute and 50 a day, or 1,000 a day once the account has bought $10 of credits. Free providers may log prompts, so don't upload confidential documents.
+- **Embeddings:** `baai/bge-base-en-v1.5`, at $0.005 per million tokens (about $0.0001 for a 50-page PDF), so the account needs a little credit. The only free embedding model was unavailable when tested, and embeddings can't fall back to another model, because vectors from different models can't be compared. BGE reads at most 512 tokens per text, so keep `CHUNK_SIZE` under about 1,500 characters. Changing the embedding model means re-indexing every document (delete `faiss_index/`).
+
+Neither model was benchmarked against alternatives.
 
 **Vector store: FAISS on local disk.**
 FAISS runs in-process and saves the index as files, so there's no database server to run. That fits a single-instance app with a small document set. LangChain's wrapper uses exact (flat) search, which is fine at this scale. Trade-offs: the index is reloaded from disk on every question, documents can't be removed, and loading uses pickle, so only load indexes this app created.
@@ -52,7 +56,7 @@ The backend does not verify citations. See [Limitations](#limitations).
 
 ## How to run
 
-**Prerequisites:** Python 3.12, Node.js 20+, an [OpenRouter API key](https://openrouter.ai/keys) (free).
+**Prerequisites:** Python 3.12, Node.js 20+, an [OpenRouter API key](https://openrouter.ai/keys) with a little credit (embeddings cost fractions of a cent).
 
 **1. Backend** (terminal 1, from the repo root):
 
@@ -97,8 +101,9 @@ curl -X POST http://localhost:8000/api/v1/ask \
 | Variable | Default | |
 |---|---|---|
 | `OPENROUTER_API_KEY` | — | Required for upload and ask |
-| `LLM_MODEL` | `google/gemma-4-31b-it:free` | Chat model for answers |
-| `EMBEDDING_MODEL` | `nvidia/nemotron-3.5-embed-8b:free` | Embedding model; changing it needs a re-index |
+| `LLM_MODEL` | `nvidia/nemotron-3.5-lightning:free` | Chat model for answers |
+| `LLM_FALLBACK_MODELS` | `["google/gemma-4-31b-it:free","openrouter/free"]` | JSON list, tried in order if `LLM_MODEL` fails |
+| `EMBEDDING_MODEL` | `baai/bge-base-en-v1.5` | Embedding model; changing it needs a re-index |
 | `CHUNK_SIZE` / `CHUNK_OVERLAP` | `500` / `50` | Characters |
 | `TOP_K_RESULTS` | `4` | Chunks retrieved per question |
 | `UPLOAD_DIR` / `INDEX_PATH` | `uploads` / `faiss_index` | Relative to `be/` |

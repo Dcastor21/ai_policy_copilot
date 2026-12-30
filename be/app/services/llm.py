@@ -41,7 +41,9 @@ Answer:"""
             {"role": "user", "content": user_prompt}
         ],
         temperature=0.2,  # Low temperature = more factual, less creative
-        max_tokens=800
+        max_tokens=800,
+        # OpenRouter-specific: fall back to these models, in order, if the first fails.
+        extra_body={"models": [settings.llm_model, *settings.llm_fallback_models]},
     )
 
     # Some free models return no content (e.g. only reasoning); don't 500 on that.
@@ -50,5 +52,6 @@ Answer:"""
     return {
         "answer": answer,
         "source_chunks": context_chunks,  # Return chunks as citations
-        "model_used": settings.llm_model
+        # With fallbacks, the model that answered may not be llm_model.
+        "model_used": getattr(response, "model", None) or settings.llm_model,
     }

@@ -57,8 +57,9 @@ Required:
 - `OPENROUTER_API_KEY` - Your OpenRouter API key
 
 Optional:
-- `LLM_MODEL` - OpenRouter chat model used for answers (default: google/gemma-4-31b-it:free)
-- `EMBEDDING_MODEL` - OpenRouter embedding model (default: nvidia/nemotron-3.5-embed-8b:free)
+- `LLM_MODEL` - OpenRouter chat model used for answers (default: nvidia/nemotron-3.5-lightning:free)
+- `LLM_FALLBACK_MODELS` - JSON list of models to try if that one fails (default: ["google/gemma-4-31b-it:free","openrouter/free"])
+- `EMBEDDING_MODEL` - OpenRouter embedding model (default: baai/bge-base-en-v1.5)
 - `CHUNK_SIZE` - Text chunk size in characters (default: 500)
 - `CHUNK_OVERLAP` - Chunk overlap in characters (default: 50)
 - `TOP_K_RESULTS` - Chunks retrieved per question (default: 4)
