@@ -11,6 +11,8 @@ class Settings(BaseSettings):
     # Tried in order by OpenRouter when llm_model is down or rate limited.
     # "openrouter/free" picks any free model that's available.
     llm_fallback_models: list[str] = ["google/gemma-4-31b-it:free", "openrouter/free"]
+    # Off by default: with it on, reasoning models used up max_tokens and answered nothing.
+    llm_reasoning: bool = False
     # Not free, but $0.005 per 1M tokens (a 50-page PDF costs about $0.0001).
     # The only free embedding model was unavailable, and embeddings can't fall
     # back to another model: vectors from different models aren't comparable.

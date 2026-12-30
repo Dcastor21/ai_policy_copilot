@@ -23,6 +23,8 @@ def generate_answer(query: str, context_chunks: list[str]) -> dict:
 
     system_prompt = """You are a helpful policy assistant.
     Answer the user's question ONLY using the context provided below.
+    Each excerpt starts with a label naming its document and page, like [Employee Handbook, Page 3].
+    The context may come from several documents. If the question names a document or organization, use only that document's excerpts.
     Always cite the page number when referencing information (e.g., "According to [Page 3]...").
     If the answer is not found in the context, say: "I could not find relevant information in the uploaded documents."
     Do not make up information."""
@@ -42,8 +44,13 @@ Answer:"""
         ],
         temperature=0.2,  # Low temperature = more factual, less creative
         max_tokens=800,
-        # OpenRouter-specific: fall back to these models, in order, if the first fails.
-        extra_body={"models": [settings.llm_model, *settings.llm_fallback_models]},
+        extra_body={
+            # OpenRouter-specific: fall back to these models, in order, if the first fails.
+            "models": [settings.llm_model, *settings.llm_fallback_models],
+            # Reasoning models can spend the whole max_tokens budget "thinking" and
+            # return no answer. Lookups from provided context don't need reasoning.
+            "reasoning": {"enabled": settings.llm_reasoning},
+        },
     )
 
     # Some free models return no content (e.g. only reasoning); don't 500 on that.

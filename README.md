@@ -14,7 +14,7 @@ Upload policy PDFs (employee handbooks, security policies, compliance documents)
 
 ```mermaid
 flowchart LR
-    U["PDF upload<br/>POST /api/v1/upload"] --> I["Ingestion<br/>pdfplumber, page by page,<br/>adds [Page N] markers"]
+    U["PDF upload<br/>POST /api/v1/upload"] --> I["Ingestion<br/>pdfplumber, page by page,<br/>labels each chunk<br/>[Document, Page N]"]
     I --> C["Chunking<br/>500 chars, 50 overlap"]
     C --> E["Embeddings<br/>BGE base v1.5 (via OpenRouter)"]
     E --> F[("FAISS index<br/>files on local disk")]
@@ -47,9 +47,9 @@ Neither model was benchmarked against alternatives.
 **Vector store: FAISS on local disk.**
 FAISS runs in-process and saves the index as files, so there's no database server to run. That fits a single-instance app with a small document set. LangChain's wrapper uses exact (flat) search, which is fine at this scale. Trade-offs: the index is reloaded from disk on every question, documents can't be removed, and loading uses pickle, so only load indexes this app created.
 
-**Citations: page markers in the text, plus the raw sources.**
-1. Ingestion writes `[Page N]` at the start of each page's text before chunking.
-2. The system prompt tells the model to answer only from the provided context and to cite pages in that `[Page N]` form.
+**Citations: a document-and-page label on every chunk, plus the raw sources.**
+1. Ingestion chunks each page on its own and starts every chunk with `[Document title, Page N]`. The title comes from the PDF's metadata, else its first line, else the filename. Because the label is embedded with the text, a question that names a document ("At Example Co., …") retrieves that document's chunks, and a passage from the middle of a page still knows its page.
+2. The system prompt tells the model to answer only from the provided context, to use only the named document's excerpts when the question names one, and to cite pages as `[Page N]`.
 3. The API returns the answer **and** the exact 4 chunks the model saw (`source_chunks`). The UI shows them under "Sources" so a reader can check the answer.
 
 The backend does not verify citations. See [Limitations](#limitations).
@@ -103,6 +103,7 @@ curl -X POST http://localhost:8000/api/v1/ask \
 | `OPENROUTER_API_KEY` | — | Required for upload and ask |
 | `LLM_MODEL` | `nvidia/nemotron-3.5-lightning:free` | Chat model for answers |
 | `LLM_FALLBACK_MODELS` | `["google/gemma-4-31b-it:free","openrouter/free"]` | JSON list, tried in order if `LLM_MODEL` fails |
+| `LLM_REASONING` | `false` | Let reasoning models think first; slower, and can return empty answers |
 | `EMBEDDING_MODEL` | `baai/bge-base-en-v1.5` | Embedding model; changing it needs a re-index |
 | `CHUNK_SIZE` / `CHUNK_OVERLAP` | `500` / `50` | Characters |
 | `TOP_K_RESULTS` | `4` | Chunks retrieved per question |
@@ -134,7 +135,9 @@ CI runs on every push: ruff, mypy, and pytest for the backend; lint and producti
 
 ## Limitations
 
-- **Page citations are approximate.** Only the chunk containing the start of a page carries its `[Page N]` marker, so other passages from that page have no page label. The model usually infers the right page, but in testing it once cited `[Page 1]` for a fact on page 2. Citations also don't name the source document.
+- **Citations aren't guaranteed.** Every chunk is labeled with its document and page, but the model doesn't always cite them; with reasoning off, short answers often omit the `[Page N]`. A sentence that crosses a page break is split between two chunks.
+- **Conditional rules can be misapplied.** In testing, the default model answered "3 days" for bereavement when the funeral was 400 miles away, missing the "5 days if over 300 miles" condition. Reasoning (`LLM_REASONING=true`) may help, but it made that model use up its token budget and return nothing.
+- **Indexes from before the chunk labels.** Chunks indexed by older versions have no labels; delete `faiss_index/` and re-upload.
 - **Grounding is prompt-only.** Nothing checks that the answer is supported by the retrieved chunks.
 - **One shared index.** Every upload goes into the same index. Documents can't be listed or removed, and re-uploading a file indexes it twice.
 - **No OCR.** Scanned or image-only PDFs are rejected.

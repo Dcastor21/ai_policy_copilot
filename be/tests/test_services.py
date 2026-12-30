@@ -6,7 +6,7 @@ from pydantic import SecretStr
 from app.core.config import settings
 from app.services import llm
 from app.services.embeddings import get_embeddings
-from app.services.ingestion import chunk_text
+from app.services.ingestion import build_chunks, chunk_text, document_title
 
 
 def test_chunk_text_respects_chunk_size():
@@ -14,6 +14,25 @@ def test_chunk_text_respects_chunk_size():
     chunks = chunk_text(text)
     assert len(chunks) > 3
     assert all(len(c) <= settings.chunk_size for c in chunks)
+
+
+def test_build_chunks_labels_every_chunk_with_document_and_page():
+    pages = ["Intro line.\n" + "Page one sentence. " * 60, "", "Short page three text."]
+    chunks = build_chunks("Acme Handbook", pages)
+
+    page_one = [c for c in chunks if c.startswith("[Acme Handbook, Page 1]\n")]
+    assert len(page_one) > 1  # mid-page chunks are labeled too, not just the first
+    assert chunks[-1] == "[Acme Handbook, Page 3]\nShort page three text."
+    assert not any("Page 2]" in c for c in chunks)  # empty pages produce no chunks
+    assert all(c.startswith("[Acme Handbook, Page ") for c in chunks)
+
+
+def test_document_title_prefers_metadata_then_first_line_then_filename():
+    pages = ["\n  Tallow Creek Employee Handbook  \nSection 1", "more"]
+    assert document_title("Official Title", pages, "x.pdf") == "Official Title"
+    assert document_title("", pages, "x.pdf") == "Tallow Creek Employee Handbook"
+    assert document_title("", ["", ""], "/tmp/remote-policy.pdf") == "remote-policy"
+    assert len(document_title("T" * 200, pages, "x.pdf")) == 80
 
 
 def test_embeddings_use_openrouter_with_plain_text(monkeypatch):
@@ -59,6 +78,8 @@ def test_generate_answer_sends_fallbacks_and_reports_serving_model(monkeypatch):
     result = llm.generate_answer("q", ["chunk"])
 
     assert completions.kwargs["extra_body"]["models"] == [settings.llm_model, *settings.llm_fallback_models]
+    # Reasoning stays off so it can't eat the whole token budget.
+    assert completions.kwargs["extra_body"]["reasoning"] == {"enabled": False}
     assert result["model_used"] == "fallback/model:free"
 
 
