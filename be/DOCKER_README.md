@@ -3,7 +3,7 @@
 ## Prerequisites
 - Docker installed on your system
 - Docker Compose installed
-- OpenAI API key
+- OpenRouter API key
 
 ## Quick Start
 
@@ -11,7 +11,7 @@
    ```bash
    cd ai_policy_copilot/be
    cp .env.example .env
-   # Edit .env and add your OPENAI_API_KEY
+   # Edit .env and add your OPENROUTER_API_KEY
    ```
 
 2. **Build and run with Docker Compose (Recommended):**
@@ -33,7 +33,7 @@
 Once running, the API will be available at:
 - **API**: http://localhost:8000
 - **API Docs**: http://localhost:8000/docs
-- **Health Check**: http://localhost:8000/
+- **Health Check**: http://localhost:8000/api/v1/health
 
 ## Development
 
@@ -54,9 +54,13 @@ The docker-compose setup includes volume mounts for:
 ## Environment Variables
 
 Required:
-- `OPENAI_API_KEY` - Your OpenAI API key
+- `OPENROUTER_API_KEY` - Your OpenRouter API key
 
 Optional:
-- `CHUNK_SIZE` - Text chunk size (default: 1000)
-- `CHUNK_OVERLAP` - Chunk overlap (default: 200)
-- `INDEX_PATH` - Path to FAISS index (default: ./faiss_index)
+- `LLM_MODEL` - OpenRouter chat model used for answers (default: nvidia/nemotron-3.5-lightning:free)
+- `LLM_FALLBACK_MODELS` - JSON list of models to try if that one fails (default: ["google/gemma-4-31b-it:free","openrouter/free"])
+- `EMBEDDING_MODEL` - OpenRouter embedding model (default: baai/bge-base-en-v1.5)
+- `CHUNK_SIZE` - Text chunk size in characters (default: 500)
+- `CHUNK_OVERLAP` - Chunk overlap in characters (default: 50)
+- `TOP_K_RESULTS` - Chunks retrieved per question (default: 4)
+- `INDEX_PATH` - Path to FAISS index (default: faiss_index)

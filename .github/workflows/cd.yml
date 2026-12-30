@@ -1,8 +1,11 @@
 name: CD
 
+# Manual for now: the main/staging environments are missing RENDER_DEPLOY_HOOK_URL
+# and the VERCEL_* secrets. Once they're set, restore:
+#   push:
+#     branches: [main, staging]
 on:
-  push:
-    branches: [main, staging]
+  workflow_dispatch:
 
 jobs:
   deploy-backend:

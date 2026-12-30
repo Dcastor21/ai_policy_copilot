@@ -1,17 +1,19 @@
 import os
-from langchain_openai import OpenAIEmbeddings
+
 from langchain_community.vectorstores import FAISS
+
 from app.core.config import settings
+from app.services.embeddings import get_embeddings
+
 
 def retrieve_relevant_chunks(query: str) -> list[str]:
     """Find the top-k most relevant text chunks for a given query."""
     if not os.path.exists(settings.index_path):
         raise FileNotFoundError("No documents have been indexed yet. Please upload a PDF first.")
 
-    embeddings = OpenAIEmbeddings(openai_api_key=settings.openai_api_key)
     vectorstore = FAISS.load_local(
         settings.index_path,
-        embeddings,
+        get_embeddings(),
         allow_dangerous_deserialization=True
     )
 
